@@ -720,8 +720,12 @@ enum MenuTag {
     if (!doc_ || !doc_->visibleColumns()) return;
     const std::vector<size_t> rows = [self selectedSourceRows];
     if (rows.empty()) return;
-    const std::string text = exportTable(doc_->table(), &rows, 0, rows.size() - 1, doc_->visibleList(),
+    std::string text = exportTable(doc_->table(), &rows, 0, rows.size() - 1, doc_->visibleList(),
                                          format, header);
+    // Core (verbatim upstream) emits CRLF; the Mac clipboard speaks LF.
+    size_t pos = 0;
+    while ((pos = text.find("\r\n", pos)) != std::string::npos)
+        text.erase(pos, 1);
     NSString* payload = [[NSString alloc] initWithBytes:text.data()
                                                  length:text.size()
                                                encoding:NSUTF8StringEncoding] ?: @"";

@@ -449,8 +449,12 @@ void showCellInText(Document& document, size_t row, size_t column) {
 
 void exportView(Document& document, ExportFormat format) {
     const size_t rows = document.viewRows();
-    const std::string text = exportTable(document.table(), document.viewOrNull(), 0, rows ? rows - 1 : 0,
+    std::string text = exportTable(document.table(), document.viewOrNull(), 0, rows ? rows - 1 : 0,
                                          document.visibleList(), format, true);
+    // Core (verbatim upstream) emits CRLF; new tabs on this host are LF.
+    size_t pos = 0;
+    while ((pos = text.find("\r\n", pos)) != std::string::npos)
+        text.erase(pos, 1);
     npp(NPPM_MENUCOMMAND, 0, IDM_FILE_NEW);  // runs inline on the main thread on this host
     sci(SCI_ADDTEXT, text.size(), (intptr_t)text.data());
     sci(SCI_GOTOPOS, 0);
