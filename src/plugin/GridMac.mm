@@ -287,6 +287,9 @@ enum MenuTag {
     NSScrollView* scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, 400, 300)];
     scroll.hasVerticalScroller = YES;
     scroll.hasHorizontalScroller = YES;
+    // No scrollers (and no corner-fill square between them) while the
+    // content fits — e.g. the empty panel before a table is attached.
+    scroll.autohidesScrollers = YES;
     scroll.borderType = NSNoBorder;
     scroll.documentView = table;
     self.scrollView = scroll;

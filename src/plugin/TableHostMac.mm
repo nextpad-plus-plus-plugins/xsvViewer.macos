@@ -168,23 +168,37 @@ void TableHost::create() {
         control.font = [NSFont systemFontOfSize:[NSFont smallSystemFontSize]];
     }
 
-    toolbar_ = [NSStackView stackViewWithViews:@[
-        delimiter_, quote_, header_, filter_, clear_, fit_, columns_, optionsButton_
+    // Two rows so a narrow side-docked panel keeps every control reachable:
+    // row 1 = the parse controls, row 2 = filter (grows) + action buttons.
+    NSStackView* row1 = [NSStackView stackViewWithViews:@[ delimiter_, quote_, header_ ]];
+    NSStackView* row2 = [NSStackView stackViewWithViews:@[
+        filter_, clear_, fit_, columns_, optionsButton_
     ]];
-    toolbar_.orientation = NSUserInterfaceLayoutOrientationHorizontal;
-    toolbar_.spacing = 6;
+    for (NSStackView* row in @[ row1, row2 ]) {
+        row.orientation = NSUserInterfaceLayoutOrientationHorizontal;
+        row.spacing = 6;
+        row.translatesAutoresizingMaskIntoConstraints = NO;
+        [row setClippingResistancePriority:NSLayoutPriorityDefaultLow
+                            forOrientation:NSLayoutConstraintOrientationHorizontal];
+        row.detachesHiddenViews = YES;
+    }
+    toolbar_ = [NSStackView stackViewWithViews:@[ row1, row2 ]];
+    toolbar_.orientation = NSUserInterfaceLayoutOrientationVertical;
+    toolbar_.alignment = NSLayoutAttributeLeading;
+    toolbar_.spacing = 4;
     toolbar_.edgeInsets = NSEdgeInsetsMake(4, 6, 4, 6);
     toolbar_.translatesAutoresizingMaskIntoConstraints = NO;
-    [toolbar_ setClippingResistancePriority:NSLayoutPriorityDefaultLow
-                             forOrientation:NSLayoutConstraintOrientationHorizontal];
     [toolbar_ setHuggingPriority:NSLayoutPriorityDefaultHigh
                   forOrientation:NSLayoutConstraintOrientationVertical];
-    // In a narrow panel the rarely used controls give way first (upstream's priority order).
-    toolbar_.detachesHiddenViews = YES;
     [filter_ setContentHuggingPriority:NSLayoutPriorityDefaultLow
                         forOrientation:NSLayoutConstraintOrientationHorizontal];
     [filter_.widthAnchor constraintGreaterThanOrEqualToConstant:90].active = YES;
     [delimiter_.widthAnchor constraintEqualToConstant:130].active = YES;
+    // The filter row fills the toolbar width (so the search field stretches);
+    // the parse row just stays leading-aligned.
+    [NSLayoutConstraint activateConstraints:@[
+        [row2.trailingAnchor constraintEqualToAnchor:toolbar_.trailingAnchor constant:-6],
+    ]];
 
     grid_.create(this);
     NSView* gridView = grid_.view();
@@ -208,7 +222,7 @@ void TableHost::create() {
     [NSLayoutConstraint activateConstraints:@[
         [toolbar_.topAnchor constraintEqualToAnchor:root.topAnchor],
         [toolbar_.leadingAnchor constraintEqualToAnchor:root.leadingAnchor],
-        [toolbar_.trailingAnchor constraintLessThanOrEqualToAnchor:root.trailingAnchor],
+        [toolbar_.trailingAnchor constraintEqualToAnchor:root.trailingAnchor],
         [gridView.topAnchor constraintEqualToAnchor:toolbar_.bottomAnchor],
         [gridView.leadingAnchor constraintEqualToAnchor:root.leadingAnchor],
         [gridView.trailingAnchor constraintEqualToAnchor:root.trailingAnchor],
