@@ -1,10 +1,17 @@
 #include "Text.h"
 
-#include <charconv>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <limits>
+
+// macOS port: libc++ gates floating-point std::from_chars / std::to_chars behind macOS 26 /
+// 13.3 availability, and this plugin targets macOS 11. The two call sites below use
+// strtod_l with the C locale (locale-independent, like from_chars) and a shortest-fixed
+// snprintf loop (matching to_chars' round-trip guarantee). Everything else is verbatim.
+#include <cerrno>
+#include <cstdlib>
+#include <xlocale.h>
 
 namespace xsv {
 
@@ -68,12 +75,23 @@ bool parseNumber(std::string_view text, bool decimalComma, double& value) {
         if (text.empty() || text.front() == '-' || text.front() == '+') return false;
     }
 
-    double parsed = 0;
-    const char* end = text.data() + text.size();
-    const auto [ptr, error] = std::from_chars(text.data(), end, parsed, std::chars_format::general);
-    if (ptr != end) return false;
-    if (error == std::errc::result_out_of_range) return outOfRangeValue(text, value);
-    if (error != std::errc{} || std::isnan(parsed)) return false;
+    // macOS port of the from_chars(general) call: strtod_l with the C locale. strtod also
+    // accepts hex floats ("0x1p3"), which chars_format::general does not — reject those so a
+    // cell like "0x10" stays text, exactly as on Windows.
+    if (text.find('x') != std::string_view::npos || text.find('X') != std::string_view::npos) return false;
+    char local[128];
+    if (text.size() >= sizeof local) return false;  // nothing numeric is this long
+    std::memcpy(local, text.data(), text.size());
+    local[text.size()] = '\0';
+
+    static const locale_t cLocale = newlocale(LC_ALL_MASK, "C", nullptr);
+    errno = 0;
+    char* parsedEnd = nullptr;
+    const double parsed = strtod_l(local, &parsedEnd, cLocale);
+    if (parsedEnd != local + text.size()) return false;
+    // strtod flags ERANGE for subnormals too; those are representable and from_chars keeps them.
+    if (errno == ERANGE && (parsed == 0 || std::isinf(parsed))) return outOfRangeValue(text, value);
+    if (std::isnan(parsed)) return false;
     value = parsed;
     return true;
 }
@@ -97,8 +115,17 @@ std::string formatNumber(double value, const NumberFormat& format) {
         }
         length = std::snprintf(buffer, sizeof buffer, "%.*f", format.decimals, value);
     } else {
-        const auto result = std::to_chars(buffer, buffer + sizeof buffer, value, std::chars_format::fixed);
-        length = static_cast<int>(result.ptr - buffer);
+        // macOS port of to_chars(fixed): the shortest fixed-notation string that round-trips.
+        static const locale_t cLocale = newlocale(LC_ALL_MASK, "C", nullptr);
+        length = 0;
+        for (int precision = 0; precision <= 350; ++precision) {
+            length = snprintf_l(buffer, sizeof buffer, cLocale, "%.*f", precision, value);
+            if (length < 0 || length >= static_cast<int>(sizeof buffer)) {
+                length = snprintf_l(buffer, sizeof buffer, cLocale, "%.17g", value);  // give up gracefully
+                break;
+            }
+            if (strtod_l(buffer, nullptr, cLocale) == value) break;
+        }
     }
 
     std::string_view digits(buffer, static_cast<size_t>(length));

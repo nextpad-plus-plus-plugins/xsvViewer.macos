@@ -1063,6 +1063,49 @@ static bool runGuarded(const TestCase& test) {
     return true;
 }
 
+
+// ---- macOS-port additions ----------------------------------------------------------------------
+// The port swapped std::from_chars/std::to_chars (unavailable at minOS 11) for strtod_l and a
+// shortest-fixed snprintf loop; these pin the behaviors that swap must preserve.
+
+TEST(mac_parse_number_rejects_hex_floats) {
+    double v = 0;
+    EXPECT_FALSE(parseNumber("0x10", false, v));     // strtod would take it; from_chars does not
+    EXPECT_FALSE(parseNumber("0X1p3", false, v));
+    EXPECT_FALSE(parseNumber("1x", false, v));
+}
+
+TEST(mac_parse_number_keeps_subnormals) {
+    double v = 0;
+    EXPECT_TRUE(parseNumber("1e-310", false, v));    // strtod flags ERANGE; the value is kept
+    EXPECT_TRUE(v > 0 && v < 1e-300);
+    EXPECT_TRUE(parseNumber("1e999", false, v));     // real overflow becomes Inf
+    EXPECT_TRUE(std::isinf(v) && v > 0);
+    EXPECT_TRUE(parseNumber("1e-999", false, v));    // real underflow becomes 0
+    EXPECT_EQ(v, 0.0);
+}
+
+TEST(mac_format_raw_is_shortest_fixed_roundtrip) {
+    NumberFormat raw;                                 // decimals = -1, no thousands
+    raw.thousands = true;                             // forces the formatNumber path
+    EXPECT_EQ(formatNumber(0.1, raw), "0.1");
+    EXPECT_EQ(formatNumber(2.0, raw), "2");
+    EXPECT_EQ(formatNumber(1234.5, raw), "1,234.5");
+    EXPECT_EQ(formatNumber(-0.25, raw), "-0.25");
+    double v = 0;
+    const std::string shown = formatNumber(1.0 / 3.0, raw);
+    EXPECT_TRUE(parseNumber(shown, false, v));
+    EXPECT_EQ(v, 1.0 / 3.0);                          // round-trips exactly
+}
+
+TEST(mac_parse_number_locale_independent) {
+    double v = 0;
+    EXPECT_TRUE(parseNumber("3.25", false, v));
+    EXPECT_EQ(v, 3.25);
+    EXPECT_TRUE(parseNumber("1.234,75", true, v));    // grouped decimal-comma
+    EXPECT_EQ(v, 1234.75);
+}
+
 int main(int argc, char** argv) {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     if (argc > 1 && std::strcmp(argv[1], "--perf") == 0) {
