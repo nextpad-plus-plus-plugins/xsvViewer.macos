@@ -223,6 +223,7 @@ void showColumnsDialog(Document& document) {
 
     NSScrollView* scroll = [[NSScrollView alloc] initWithFrame:NSMakeRect(12, 78, 316, 298)];
     scroll.hasVerticalScroller = YES;
+    scroll.autohidesScrollers = YES;
     scroll.borderType = NSBezelBorder;
     scroll.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     NSTableView* table = [[NSTableView alloc] initWithFrame:scroll.bounds];
@@ -671,6 +672,7 @@ void showOptionsDialog() {
         grid.columnSpacing = 10;
         NSScrollView* scroll = [[NSScrollView alloc] initWithFrame:NSZeroRect];
         scroll.hasVerticalScroller = YES;
+        scroll.autohidesScrollers = YES;   // no scroller strip when a page fits
         scroll.drawsBackground = NO;
         XsvFlippedView* docView = [[XsvFlippedView alloc] initWithFrame:NSZeroRect];
         docView.translatesAutoresizingMaskIntoConstraints = NO;
@@ -679,6 +681,9 @@ void showOptionsDialog() {
         [NSLayoutConstraint activateConstraints:@[
             [grid.topAnchor constraintEqualToAnchor:docView.topAnchor constant:12],
             [grid.leadingAnchor constraintEqualToAnchor:docView.leadingAnchor constant:12],
+            // Hard page-edge limit: controls may never run past the page
+            // (soft width constraints below give way instead).
+            [grid.trailingAnchor constraintLessThanOrEqualToAnchor:docView.trailingAnchor constant:-12],
             [docView.widthAnchor constraintEqualToAnchor:scroll.contentView.widthAnchor],
             [docView.bottomAnchor constraintGreaterThanOrEqualToAnchor:grid.bottomAnchor constant:12],
         ]];
@@ -727,7 +732,12 @@ void showOptionsDialog() {
             }
             case Kind::Text: {
                 NSTextField* field = [[NSTextField alloc] initWithFrame:NSMakeRect(0, 0, 220, 21)];
-                [field.widthAnchor constraintEqualToConstant:220].active = YES;
+                // 220 wide when there is room, shrinking before it would
+                // cross the page's trailing limit (long first-column labels).
+                NSLayoutConstraint* width = [field.widthAnchor constraintEqualToConstant:220];
+                width.priority = NSLayoutPriorityDefaultHigh;
+                width.active = YES;
+                [field.widthAnchor constraintGreaterThanOrEqualToConstant:110].active = YES;
                 field.font = [NSFont systemFontOfSize:[NSFont smallSystemFontSize]];
                 field.delegate = c;
                 field.tag = fieldIndex;
@@ -791,6 +801,20 @@ void showOptionsDialog() {
         }
         ++fieldIndex;
     }
+
+    // Checkbox rows were added as single-view rows: left unmerged they sit
+    // in column 0 and their full title width becomes the LABEL column's
+    // width, pushing the control column past the page edge (seen on the
+    // Opening page). Merge every such row across both columns.
+    for (NSGridView* grid in grids) {
+        if (grid.numberOfColumns < 2) continue;
+        for (NSInteger row = 0; row < grid.numberOfRows; ++row) {
+            if ([grid cellAtColumnIndex:1 rowIndex:row].contentView == nil)
+                [grid mergeCellsInHorizontalRange:NSMakeRange(0, 2)
+                                    verticalRange:NSMakeRange((NSUInteger)row, 1)];
+        }
+    }
+
     // Column headers for the colour pairs page
     NSGridView* colourGrid = grids[4];
     if (colourGrid.numberOfColumns >= 2) {
